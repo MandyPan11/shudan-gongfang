@@ -1,0 +1,4 @@
+---
+layout: null
+---
+{"version":1,"files":[{%- assign first_entry = true -%}{%- assign assets = site.static_files | sort: 'name' -%}{%- for asset in assets -%}{%- if asset.path contains '/imports/' and asset.extname == '.sdb' -%}{%- unless first_entry -%},{%- endunless -%}{{ asset.name | jsonify }}{%- assign first_entry = false -%}{%- endif -%}{%- endfor -%}]}
