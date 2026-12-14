@@ -67,6 +67,45 @@ for(const [kind,sheet] of Object.entries(data.companySheets)){
   assert.equal(p.conflicts,0);
   assert.equal(p.duplicate,input.records.length);
 }
+if(data.topicAudit) {
+  // Compare against the same release with only the topic supplement disabled.
+  const prior=BookEngine.init({...data,topicAudit:null},data.proofs);
+  const entries=data.topicAudit.records;
+  assert.equal(books.length,prior.books.length);
+  assert.equal(books.filter(b=>b.topicAudit).length,Object.keys(entries).length);
+  const filters={content:'topicContent',title:'topicTitle',local:'topicLocal',pending:'unknownTopic'};
+  for(const b of books){
+    const old=prior.books[b.id], a=entries[BookSources.recordKey(b)];
+    for(const field of ['title','isbn','stock','price','publisher','author','flags','proof','tags','lines']){
+      assert.deepEqual(b[field],old[field],field);
+    }
+    if(!a){
+      assert.deepEqual(b.topicKeys,old.topicKeys);
+      continue;
+    }
+    assert.equal(b.topicAudit,a);
+    assert.equal(a.title,b.title);
+    assert(a.reason && a.search && old.topicKeys.includes('other'));
+    assert.equal(a.prior,old.topicKeys.filter(k=>!k.startsWith('subject:')).map(k=>BookEngine.label(prior,k)).join('、'));
+    for(const key of old.topicKeys)if(key!=='other')assert(b.topicKeys.includes(key));
+    assert(BookSources.issue(b,'topicBatch') && BookSources.issue(b,filters[a.level]));
+    assert.equal(b.topicKeys.includes('other'),a.level==='pending');
+    assert.equal(Boolean(a.key),a.level!=='pending');
+    if(a.key)assert(b.topicKeys.includes(a.key));
+    if(a.key==='early')assert(data.subs[b.sub] && b.topicKeys.includes('early:'+b.sub));
+    if(a.url){
+      assert(a.site && a.online && !b.variants && !(b.flags&1));
+      assert.equal(BookSources.auditURL(b),a.url);
+      assert.equal(BookSources.auditURL({...b,topicAudit:{...a,url:'https://example.org/'}}),'');
+    }
+    if(a.level!=='pending')assert.equal(Boolean(a.url),a.level!=='local');
+    const manual={...b,reviewTopics:['teacher']};
+    assert.equal(BookSources.classification(manual),'本机人工核对');
+    assert(BookEngine.topicKeys(ctx,manual).includes('teacher'));
+    assert.deepEqual(BookEngine.topicKeys(ctx,{...manual,reviewTopics:null}),b.topicKeys);
+  }
+  console.log('Topic evidence, review priority and inventory invariants verified');
+}
 const form={scope:'stock',collection:'',topics:['early'],matchMode:'any',budget:500000,minYear:2023,maxYear:null,cap:1};
 const plan=BookEngine.make(ctx,form);
 assert(plan.selected.size>0);

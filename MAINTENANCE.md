@@ -48,3 +48,23 @@ python tools/report.py ../private-exports ../private-review.xlsx
 The browser test needs Python Playwright, Chromium and openpyxl. It intercepts requests locally, simulates the Jekyll listing from the real encrypted batches, and exercises unlock, filters, source tracing, exports, local import and persistence. It never publishes a batch. Omit `--exports` for an ephemeral test. The optional report uses XlsxWriter. Treat exports as confidential.
 
 The builder checks the starting page hash, round-trips the encrypted result and avoids re-encrypting an unchanged release. Edit the public shell before unpacking if both layers need changes. A changed package uses a fresh random IV and the same access code. Review the manifest and staged files, update the checkpoint, and check the remote for concurrent edits. After an authorized release, compare the served HTML hash with `release.json` and check that the shared index returns JSON. Keep the existing batches when rolling back an application change.
+
+## Resume an ISBN topic review
+
+The encrypted catalog contains the working decisions. Unpack the release and read `catalog.json` → `topicAudit`. The version, starting revision, model and records are there. Each entry is keyed by the original `BookSources.recordKey` and stores the exact inventory title, prior topics, suggestion (if any), evidence level, reason, lookup status, and matched online title and URL where available. The same fields are available from a full catalog CSV export. Keep that export private.
+
+For a follow-up, start with the current 「主题待细分」 filter or the workbook's 「仍待细分」 sheet. Prioritize eligible books. Review local inferences separately if better evidence becomes available. Preserve each existing entry and its source unless the new evidence supersedes it. A manual topic choice in local storage takes precedence. When reconciling changes, compare the stable record key and database title. CSV exports escape cells beginning with formula characters.
+
+The first pass used these steps.
+
+1. Use only checksum-valid ISBNs for lookup. Search Open Library by ISBN and compare the ISBN lists in the returned works. Look up Google Books by ISBN and check the edition's ISBN metadata. Use Douban as a limited fallback. Respect service limits. Keep vendor stock, prices and customer data out of online requests.
+2. Match the normalized inventory title against the title or transliteration. Look for mismatches between volumes, publishers or editions. A shared or placeholder number, a title conflict or an unrelated result cannot substantiate the subject. The Open Library link may point to a work spanning multiple editions.
+3. Compare title, series, available descriptions and library subjects locally. The first review used BGE-small-zh-v1.5 embeddings, topic cues, nearest titles, a linear classifier using prior and reviewed labels, and individual AI decisions. The model and lookups run during maintenance. No AI service is called by the live app. The encrypted decisions and evidence suffice for a rebuild. The release does not contain the downloaded model or full third-party summaries.
+4. Use `content` when the linked source supplies a supporting subject or description, `title` when relying on an ISBN/title match and inference, `local` for an inference without a reliable online match and `pending` when evidence is insufficient. Store a short rationale and a verified link only. The application allows only the expected book-site URL patterns. Keep procurement topics separate from age, grade, year, author and purchase eligibility.
+5. Run the catalog, browser and packaging checks above. The catalog test also constructs a version without this supplement and checks each record against it. Check manual edits, source links and unfiltered totals before publishing.
+
+Generate a private, filterable review workbook from the **unfiltered** export produced by the browser test.
+
+```sh
+python tools/topic_report.py ../private-exports/catalog.csv ../private-topics.xlsx
+```

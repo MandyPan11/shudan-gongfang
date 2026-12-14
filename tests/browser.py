@@ -71,10 +71,21 @@ def check(page,secret,out):
     with (out/'catalog.csv').open(encoding='utf-8-sig',newline='') as f:
         rows=csv.DictReader(f)
         n=series=matches=0
+        audit_counts=dict.fromkeys(['topicBatch','topicContent','topicTitle','topicLocal','unknownTopic'],0)
+        levels={'AI · 书目内容佐证':'topicContent','AI · ISBN 题名相符':'topicTitle','AI · 本地推断':'topicLocal'}
         repeated=example=None
         for row in rows:
             assert None not in row and row['书目编号']
             n+=1
+            if row.get('分类批次'):
+                audit_counts['topicBatch']+=1
+                assert row['本批分类说明'] and row['原采购主题'] and row['检索状态']
+                if row['分类依据'] in levels:
+                    audit_counts[levels[row['分类依据']]]+=1
+                    assert row['本批建议主题'] in row['采购主题'].split('、')
+                    assert bool(row['书目链接'])==(levels[row['分类依据']]!='topicLocal')
+            if '其他待细分' in row['采购主题'].split('、'):
+                audit_counts['unknownTopic']+=1
             if row['专题系列']:
                 series+=1
                 assert not row['书号'] and not row['总库存']
@@ -84,6 +95,23 @@ def check(page,secret,out):
                 elif row['候选 ISBN（待核实）'] and not example:
                     example=row['书名']
     assert n==counts[0] and series and matches
+    if audit_counts['topicBatch']:
+        for issue,count in audit_counts.items():
+            page.select_option('#catalogIssue',issue)
+            assert f'找到 {count:,} 条'==page.inner_text('#catCount')
+        page.select_option('#catalogIssue','topicContent')
+        page.locator('#catalogList [data-book]').first.click()
+        assert page.locator('#dialogBody [data-topic-source]').get_attribute('href').startswith('https://')
+        page.click('#editTopics')
+        page.locator('#manualTopics input:not(:checked)').first.check()
+        page.click('#saveTopics')
+        assert '本机人工核对' in page.inner_text('#dialogBody')
+        page.click('#editTopics')
+        page.click('#autoTopics')
+        assert 'AI · 书目内容佐证' in page.inner_text('#dialogBody')
+        page.click('#close')
+        page.select_option('#catalogIssue','')
+        print('Topic audit',audit_counts)
     page.select_option('#catalogCollection','series')
     assert f'{series:,}' in page.inner_text('#catCount')
     assert page.is_visible('#seriesInfo')
