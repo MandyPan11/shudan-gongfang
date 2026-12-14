@@ -1,0 +1,50 @@
+# Maintaining 书单工坊
+
+## Resume from a release
+
+GitHub Pages serves the root of `main`. The public shell in `index.html` decrypts the AES-GCM package and inflates its gzip payload in the browser. The package holds the application modules, catalog, provenance, lookup evidence, title rules and CSV source fingerprints. No separate running database is needed. IndexedDB holds local batches. Jekyll builds `shared-index.json` from encrypted `imports/*.sdb`. A static HTTP file server alone will not render the Jekyll index.
+
+1. Read [the latest checkpoint](CHANGELOG.md) and inspect `git status -sb`, `git log -5 --oneline` and the remote revision. Keep other contributors' changes.
+2. Use Node.js 20+ for tests, Python 3.10+ with `cryptography` for packaging, and a private directory outside the checkout. Workbench prompts for the existing access code and accepts a single line on protected stdin. Keep the code out of command arguments, logs, Git, and the public page.
+3. Run the following from the checkout. Use a new private directory each time.
+
+```sh
+node --test tests/*.test.cjs
+python tools/workbench.py verify
+python tools/workbench.py compare --revision efd4f37
+python tools/workbench.py unpack ../private-current
+node tests/catalog.cjs ../private-current
+```
+
+`compare` lists the private modules that changed without displaying the data. To review code locally, unpack a second folder with `python tools/workbench.py unpack ../private-before --revision efd4f37` and run, for example, `git diff --no-index ../private-before/app.js ../private-current/app.js`. A difference gives exit status 1. These files are confidential. The current encrypted package is sufficient for code changes.
+
+## Code and data
+
+| Component | Where to work |
+| --- | --- |
+| Public unlock screen, gzip fallback and routes | Outer HTML in `index.html` |
+| Private page, UI and stored preferences | Unpacked `template.html`, `app.js` |
+| Sources, provenance and local classification | Unpacked `sources.js`, `tags.js`, `trace.js` and rules in `catalog.json` |
+| Filtering, ranking, budget and copy limits | Unpacked `engine.js` |
+| CSV / XLSX, encrypted batches and exports | Unpacked `import.js`, `database.js`, `excel.js` |
+| No-ISBN series importer and candidate matching | Tracked `src/series.js` is authoritative and replaces the unpacked copy on build |
+| Package and module fingerprints | Generated `release.json` |
+
+The grouped inventory keeps its source rows in `items[][9]`. Normalized ISBN is the join key for valid editions. Stock and price stay with the original inventory. The supplemental tables live in `companySheets`. A series row has no verified ISBN, and its requested quantity is never used as stock. The bundled Sheet1 is a preschool list. A later series upload uses its own fields. Candidate matches use a unique unflagged normalized title, publisher (including recognized aliases) and price. They carry no automatic entitlement to that ISBN.
+
+For routine additions, use the in-app preview and append workflow. To reproduce this particular six-file reconciliation, use `python tools/reconcile.py ../private-current /private/input/*.csv` with the original filenames. It validates all five fields of the original inventory and checks existing supplements before writing the unlocked JSON. It stops on a different baseline, reordered source history or newly populated blank sheets. A new stock snapshot needs separate price, stock and provenance reconciliation. Avoid overwriting the historical inventory. The six CSVs are optional for a code-only rebuild.
+
+## Build and verify
+
+```sh
+node tests/catalog.cjs ../private-current
+python tools/workbench.py build ../private-current
+python tools/workbench.py verify
+node --test tests/*.test.cjs
+python tests/browser.py --exports ../private-exports
+python tools/report.py ../private-exports ../private-review.xlsx
+```
+
+The browser test needs Python Playwright, Chromium and openpyxl. It intercepts requests locally, simulates the Jekyll listing from the real encrypted batches, and exercises unlock, filters, source tracing, exports, local import and persistence. It never publishes a batch. Omit `--exports` for an ephemeral test. The optional report uses XlsxWriter. Treat exports as confidential.
+
+The builder checks the starting page hash, round-trips the encrypted result and avoids re-encrypting an unchanged release. Edit the public shell before unpacking if both layers need changes. A changed package uses a fresh random IV and the same access code. Review the manifest and staged files, update the checkpoint, and check the remote for concurrent edits. After an authorized release, compare the served HTML hash with `release.json` and check that the shared index returns JSON. Keep the existing batches when rolling back an application change.

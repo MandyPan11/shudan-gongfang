@@ -1,0 +1,16 @@
+# Private inputs and unlocked workspaces
+*.csv
+*.xls*
+*.jsonl
+*.key
+*.zip
+*.env
+.env*
+.private/
+private/
+catalog.json
+*access*
+*decrypted*
+*offline*
+__pycache__/
+*.pyc

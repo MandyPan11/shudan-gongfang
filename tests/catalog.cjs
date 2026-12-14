@@ -1,0 +1,78 @@
+// Run against a trusted local unpack. Source tables are parsed as JSON, never as JavaScript.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const folder = process.argv[2];
+const read = name => fs.readFileSync(path.join(folder,name),'utf8');
+const data = JSON.parse(read('catalog.json'));
+for (const name of ['tags','series','sources','engine','import','excel','trace']) {
+  const script = name === 'series' ? fs.readFileSync(path.join(__dirname,'../src/series.js'),'utf8') : read(name+'.js');
+  vm.runInThisContext(script,{filename:name+'.js'});
+}
+for(const name of ['database','app'])new vm.Script(read(name+'.js'),{filename:name+'.js'});
+
+const ctx=BookEngine.init(data,data.proofs);
+const {books,coverage:stats}=ctx;
+const counts={ready:0,out:0,unknown:0,blocked:0};
+const valid = books.filter(b=>!(b.flags&1));
+const traces=BookTrace.all(ctx);
+const keys=new Set(books.map(BookSources.recordKey));
+assert.equal(keys.size,books.length);
+assert.equal(new Set(valid.map(b=>b.isbn)).size,valid.length);
+assert(valid.every(b=>BookImport.isbn13(b.isbn)===b.isbn));
+assert.equal(stats.combined,stats.base+stats.ownNew+stats.marketNew+stats.seriesUnique);
+assert.equal(stats.raw,traces.length);
+assert.equal(stats.raw,Object.values(data.sourceFiles).reduce((n,x)=>n+x.details,0));
+for (const source of Object.keys(BookTrace.labels)){
+  const rows=traces.filter(r=>r.kind===source);
+  assert.equal(rows.length,data.sourceFiles[source].details,source);
+  assert.equal(rows.length,new Set(rows.map(r=>r.n)).size,source);
+}
+for(const b of books) {
+  counts[BookSources.kind(b)]++;
+  assert(b.topicKeys.length>0);
+  if (b.seriesRows) {
+    assert.equal(b.stock,null);
+    assert.equal(b.isbn,'');
+    assert(b.tags.stages.includes('学前'));
+    assert(!BookEngine.inScope(b,{scope:'reference'}));
+    assert(!b.candidate || (b.candidate.isbn && b.candidate.price===b.price && !b.candidate.flags));
+  }
+  if (b.id<stats.base) {
+    const orig=data.items[b.id];
+    assert.equal(b.stock,orig[3]);
+    assert.equal(b.price,orig[2]);
+  }
+}
+console.log(JSON.stringify({stats,counts,valid:valid.length,
+  withYear:books.filter(b=>b.proof).length,withAuthor:books.filter(b=>b.author).length,
+  earlierEligible:data.items.filter(b=>b[3]>0 && !b[8]).length,
+  unresolvedYears:books.filter(b=>BookSources.yearConflict(b)&&!b.proof).length,
+  priceDifferences:books.filter(b=>b.priceDifference).length,
+  yearReady:books.filter(b=>BookEngine.eligible(b)&&b.proof).length,
+  flagged:books.filter(b=>b.flags).length,
+  others:books.filter(b=>b.topicKeys.includes('other')).length,
+  references:books.filter(b=>BookEngine.inScope(b,{scope:'reference'})).length,
+},null,2));
+
+for(const [kind,sheet] of Object.entries(data.companySheets)){
+  const rows=sheet.rows.map((values,i)=>({values,n:i+1}));
+  const input=BookImport.parseSheets([{name:'CSV',rows}],sheet.name,kind==='own'?'own':'');
+  assert.equal(input.bad.length,0);
+  assert.equal(input.records.length,data.sourceFiles[kind].details);
+  const p=BookImport.preview(ctx,input);
+  console.log(kind,{added:p.added,filled:p.filled,duplicates:p.duplicate,conflicts:p.conflicts});
+  assert.equal(p.accepted.length,0);
+  assert.equal(p.conflicts,0);
+  assert.equal(p.duplicate,input.records.length);
+}
+const form={scope:'stock',collection:'',topics:['early'],matchMode:'any',budget:500000,minYear:2023,maxYear:null,cap:1};
+const plan=BookEngine.make(ctx,form);
+assert(plan.selected.size>0);
+assert(BookEngine.totals(ctx,plan.selected).cost<=form.budget);
+for(const [id,qty] of plan.selected) {
+  const b=books[id];
+  assert(BookEngine.eligible(b)&&b.proof[0]>=form.minYear&&qty<=b.stock&&qty<=form.cap);
+}
+console.log('Example plan',BookEngine.totals(ctx,plan.selected));

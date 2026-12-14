@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "indexSha256": "1f92198afc1fa7671c157120dccb8d416794d76c22fca923a3b5400ca92651f9",
+  "modulesSha256": {
+    "app.js": "dbfc73f16a7e06ac05152c43a340af89b9bde06b87f80e6bed44a47d5b07ec5e",
+    "catalog.json": "439f75679edd66e3d951d570846dbb288b117f9cf390e16871b4d3de29629d44",
+    "database.js": "de3ec7e1ab3e5436aaf047ce7722c3ae68948882499d09db4a55de10651269f3",
+    "engine.js": "d52b8e1b223f9cd6146ca4663a554a9a49bf2d1ebab7934fc51aedbe6ac46248",
+    "excel.js": "cadbd3578dc10ca201d37c6f55f66e7c5d6902592063c33d226f359c13586e07",
+    "import.js": "196e497a16f7d8c3bbd4cdd9df3346ccad6be0f2322900d95d06f4c2bf0091ac",
+    "jszip.js": "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e",
+    "series.js": "1dda22502c631c75ed7d1534766c5509499f2748d7cdcd64a1a903d134034744",
+    "sources.js": "2f016d3a3fd5e1bf5742488829c067b00db36a996e7654f8eb76e5c4ffa15b11",
+    "tags.js": "0b5ef3d99fc64fd36e0950582151017a3902c51c5de62aa61426ce89073df084",
+    "template.html": "447aba0b1e2dc2e05c7064dc3fdbb89c3b8f4c16c26d2aae8fdebd8f383b4ade",
+    "trace.js": "a460fbac257631e7b34d816f669d348ac2305601973d361681d2fb6babb2c665"
+  }
+}
