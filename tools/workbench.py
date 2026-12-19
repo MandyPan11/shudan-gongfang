@@ -41,6 +41,9 @@ def unlock(shell, cipher):
         raise ValueError('Access code mismatch or damaged package') from None
 
 
+TRACKED = {'series.js':'const BookSeries = (() =>', 'recommendations.js':'const BookRecommendations = (() =>'}
+
+
 def split(html):
     files = {}
     names = [name for name in MODULES if name not in ('sources.js','trace.js')
@@ -49,7 +52,10 @@ def split(html):
 
     def extract(match):
         body = match[2]
-        name = 'series.js' if 'const BookSeries = (() =>' in body and 'catalogData' not in match[1] else next(modules)
+        name = next((k for k,marker in TRACKED.items()
+                     if 'catalogData' not in match[1] and marker in body),None)
+        if name is None:
+            name = next(modules)
         files[name] = body
         return match[1] + '<!-- '+name+' -->' + match[3]
 
@@ -61,9 +67,9 @@ def split(html):
 
 def assemble(folder):
     template = (folder/'template.html').read_text()
-    modules = MODULES + ['series.js']
+    modules = MODULES + list(TRACKED)
     files = {name: (folder/name).read_text() for name in MODULES}
-    files['series.js'] = (ROOT/'src/series.js').read_text()
+    files.update({k:(ROOT/'src'/k).read_text() for k in TRACKED})
     files['catalog.json'] = json.dumps(json.loads(files['catalog.json']),ensure_ascii=False,
                                        separators=(',',':')).replace('<',r'\u003c')
     for name in modules:
@@ -140,7 +146,7 @@ def main():
             write_atomic(PAGE,shell)
             (folder/'base.sha256').write_text(digest(shell))
         write_atomic(MANIFEST,manifest(shell,files))
-    if files.get('series.js') != (ROOT/'src/series.js').read_text() or MANIFEST.read_text()!=manifest(shell,files):
+    if any(files.get(k)!=(ROOT/'src'/k).read_text() for k in TRACKED) or MANIFEST.read_text()!=manifest(shell,files):
         raise ValueError('Embedded source or release manifest mismatch')
     print('Verified encrypted release',digest(shell)[:16])
 

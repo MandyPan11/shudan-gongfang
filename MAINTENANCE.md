@@ -28,11 +28,23 @@ node tests/catalog.cjs ../private-current
 | Filtering, ranking, budget and copy limits | Unpacked `engine.js` |
 | CSV / XLSX, encrypted batches and exports | Unpacked `import.js`, `database.js`, `excel.js` |
 | No-ISBN series importer and candidate matching | Tracked `src/series.js` is authoritative and replaces the unpacked copy on build |
+| Publisher comparison, picture grouping, class filters and holds | `tools/recommendations.py` and `src/recommendations.js`. The tracked JavaScript replaces its extracted copy on build. |
 | Package and module fingerprints | Generated `release.json` |
 
 The grouped inventory keeps its source rows in `items[][9]`. Normalized ISBN is the join key for valid editions. Stock and price stay with the original inventory. The supplemental tables live in `companySheets`. A series row has no verified ISBN, and its requested quantity is never used as stock. The bundled Sheet1 is a preschool list. A later series upload uses its own fields. Candidate matches use a unique unflagged normalized title, publisher (including recognized aliases) and price. They carry no automatic entitlement to that ISBN.
 
 For routine additions, use the in-app preview and append workflow. To reproduce this particular six-file reconciliation, use `python tools/reconcile.py ../private-current /private/input/*.csv` with the original filenames. It validates all five fields of the original inventory and checks existing supplements before writing the unlocked JSON. It stops on a different baseline, reordered source history or newly populated blank sheets. A new stock snapshot needs separate price, stock and provenance reconciliation. Avoid overwriting the historical inventory. The six CSVs are optional for a code-only rebuild.
+
+## Resume the publisher workbook update
+
+The current release includes a private `catalog.json` → `recommendations` section. Its SHA-256 identifies the workbook. It stores the additional market rows, picture rows, merged cell bounds, corrected column positions and revised descriptions. The matching market prefix and self-published rows reuse their previous provenance. The original inventory controls stock. A missing quantity stays unknown.
+
+The workbook is unnecessary for normal maintenance. To reproduce the comparison on the previous data, use `python tools/recommendations.py ../private-current /private/input/workbook.xlsx` with openpyxl. The same input is a no-op on this release. For a changed layout or a replacement file, compare it to both the original sources and the current supplement before replacing anything. The tool stops on a changed workbook to prevent silently dropping old additions. Keep the encrypted input, shared batches and local review keys intact.
+
+- Use normalized, checksum-valid ISBNs as edition keys. Multiple volumes may share one code. Preserve individual rows, original codes and set-price ranges even when there is a single catalog entry. A blank code in a merged cell belongs to its header. Never copy the total price to individual volumes.
+- A missing or invalid picture code can link by a unique title, publisher and price. Keep that inference visible. Only a confirmed code from the picture sheet qualifies a record for picture generation. Review questionable groups via 「幼儿园绘本 → 待核对」. The older no-code series sheet stays reference-only.
+- The two routes use independent saved plans. All candidate selection, manual additions and restoration share the same collection filter. A matched inventory record belongs only to the picture generator when the picture sheet includes it. This does not change its inventory quantity or price.
+- To test a repeated upload, pass `--recommendations /private/input/workbook.xlsx` to the browser test. The private report includes a row-by-row comparison for the publisher workbook, a picture catalog and a review queue. Check the entire unfiltered export, including every original row number.
 
 ## Build and verify
 

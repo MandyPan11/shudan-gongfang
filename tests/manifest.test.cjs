@@ -10,7 +10,9 @@ test('public page contains only the encrypted payload and matches the release',(
   const page=read('index.html');
   const manifest=JSON.parse(read('release.json'));
   assert.equal(hash(page),manifest.indexSha256);
-  assert.equal(hash(read('src/series.js')),manifest.modulesSha256['series.js']);
+  for(const name of ['series.js','recommendations.js']){
+    assert.equal(hash(read('src/'+name)),manifest.modulesSha256[name]);
+  }
   assert.equal(page.match(/id="bookPackage">[A-Za-z0-9+/]+=*<\/script>/g)?.length,1);
-  assert(!page.includes('"companySheets":') && !page.includes('"sourceFiles":'));
+  assert(!page.includes('"recommendations":') && !page.includes('"companySheets":') && !page.includes('"sourceFiles":'));
 });

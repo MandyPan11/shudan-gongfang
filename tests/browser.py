@@ -37,7 +37,7 @@ def download(page,selector,target):
     event.value.save_as(target)
 
 
-def check(page,secret,out):
+def check(page,secret,out,recommendations=None):
     errors=[]
     page.on('pageerror',lambda e: errors.append(e.name))
     page.route('**/*',serve)
@@ -70,13 +70,26 @@ def check(page,secret,out):
     download(page,'#downloadCatalog',out/'catalog.csv')
     with (out/'catalog.csv').open(encoding='utf-8-sig',newline='') as f:
         rows=csv.DictReader(f)
-        n=series=matches=0
+        n=series=matches=picture_count=held=0
+        selectable={}
+        picture_codes=set()
         audit_counts=dict.fromkeys(['topicBatch','topicContent','topicTitle','topicLocal','unknownTopic'],0)
         levels={'AI · 书目内容佐证':'topicContent','AI · ISBN 题名相符':'topicTitle','AI · 本地推断':'topicLocal'}
         repeated=example=None
         for row in rows:
             assert None not in row and row['书目编号']
             n+=1
+            if row.get('绘本行号'):
+                picture_count+=1
+                assert row['生成入口']=='幼儿园绘本'
+                if row['书号']:
+                    picture_codes.add(row['书号'])
+                if row['绘本核对']:
+                    held+=1
+                    assert row['参考书单可选']=='否'
+                if row['参考书单可选']=='是':
+                    assert row['书号'] and row['书号'] not in selectable
+                    selectable[row['书号']]=row
             if row.get('分类批次'):
                 audit_counts['topicBatch']+=1
                 assert row['本批分类说明'] and row['原采购主题'] and row['检索状态']
@@ -95,6 +108,66 @@ def check(page,secret,out):
                 elif row['候选 ISBN（待核实）'] and not example:
                     example=row['书名']
     assert n==counts[0] and series and matches
+    if picture_count:
+        assert not picture_codes.intersection(row[2] for row in sheet[6:-1])
+        assert len(selectable)+held==picture_count
+        page.click('[data-page=pictures]')
+        page.wait_for_selector('#pictureRoom')
+        assert page.input_value('#scope')=='reference' and not page.is_visible('#planPicker')
+        assert f'{len(selectable):,}' in page.inner_text('#listcaption')
+        page.select_option('#pictureRoom','小班')
+        page.select_option('#pictureTheme','科普')
+        page.select_option('#pictureBinding','精装')
+        page.fill('#budget','1000')
+        assert page.is_disabled('#export')
+        page.click('#generate')
+        label=page.inner_text('#listcaption')
+        download(page,'#export',out/'pictures.xlsx')
+        workbook=load_workbook(out/'pictures.xlsx',read_only=True,data_only=True)
+        assert workbook.active.title=='幼儿园绘本参考书单'
+        pictures=list(workbook.active.values)
+        workbook.close()
+        chosen=pictures[6:-1]
+        assert chosen and len(chosen)==len({r[2] for r in chosen})
+        assert pictures[-1][7]==round(sum(r[5]*r[6] for r in chosen),2)<=1000
+        for r in chosen:
+            b=selectable[r[2]]
+            assert r[0] and '小班' in b['绘本班级'] and '科普' in b['绘本主题'].split('、')
+            assert r[6]==1 and r[5]==float(b['定价']) and '精装' in r[21] and r[22]==b['绘本行号']
+        page.click('[data-page=planner]')
+        page.wait_for_selector('#planPicker')
+        assert page.input_value('#scope')=='stock' and page.input_value('#budget')==str(sheet[1][1])
+        page.fill('#budget','1200')
+        page.click('[data-page=pictures]')
+        page.wait_for_selector('#pictureRoom')
+        assert page.inner_text('#listcaption')==label and page.input_value('#budget')=='1000'
+        page.click('[data-page=planner]')
+        page.wait_for_selector('#planPicker')
+        assert page.input_value('#budget')=='1200' and page.is_disabled('#export')
+        page.click('[data-page=pictures]')
+        page.wait_for_selector('#pictureRoom')
+        page.reload()
+        page.wait_for_selector('#pictureRoom')
+        assert page.inner_text('#listcaption')==label
+        page.set_viewport_size({'width':390,'height':844})
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        page.set_viewport_size({'width':1280,'height':850})
+        page.click('#whyCount')
+        page.wait_for_selector('#catalogList tbody')
+        assert f'找到 {held:,} 条'==page.inner_text('#catCount')
+        page.locator('#catalogList [data-book]').first.click()
+        assert '幼儿园绘本原表' in page.inner_text('#dialogBody') and not page.locator('#addHere').count()
+        page.click('#close')
+        page.select_option('#catalogIssue','')
+        assert f'找到 {picture_count:,} 条'==page.inner_text('#catCount')
+        page.click('#resetCatalog')
+        if recommendations:
+            page.click('#catalog [data-import]')
+            page.set_input_files('#catalogFile',recommendations)
+            page.wait_for_function("document.getElementById('importPreview').textContent.includes('已合并的出版社汇总表')")
+            assert page.is_disabled('#importApply')
+            page.click('#close')
+        print('Picture records, selectable, held, export lines',picture_count,len(selectable),held,len(chosen))
     if audit_counts['topicBatch']:
         for issue,count in audit_counts.items():
             page.select_option('#catalogIssue',issue)
@@ -141,7 +214,7 @@ def check(page,secret,out):
         assert total in page.inner_text('#catCount')
     page.click('#toTrace')
     page.wait_for_selector('#traceTable tbody')
-    assert page.locator('#auditMerge .source-records code').count()==6
+    assert page.locator('#auditMerge .source-records code').count()==(8 if picture_count else 6)
     print('Trace',page.inner_text('#traceTotal'))
     download(page,'#traceExport',out/'trace.csv')
     with (out/'trace.csv').open(encoding='utf-8-sig',newline='') as f:
@@ -177,6 +250,7 @@ def check(page,secret,out):
 if __name__=='__main__':
     os.umask(0o077)
     parser=argparse.ArgumentParser()
+    parser.add_argument('--recommendations',type=Path)
     parser.add_argument('--exports',type=Path)
     args=parser.parse_args()
     if args.exports and args.exports.resolve().is_relative_to(ROOT):
@@ -187,7 +261,7 @@ if __name__=='__main__':
         destination.mkdir(exist_ok=True,parents=True)
         browser=pw.chromium.launch(executable_path=shutil.which('chromium'),headless=True)
         try:
-            check(browser.new_page(),code,destination)
+            check(browser.new_page(),code,destination,args.recommendations)
         except Exception as exc:
             raise SystemExit(f'{type(exc).__name__} at line {exc.__traceback__.tb_next.tb_lineno} '+str(exc).replace(code,'[hidden]')) from None
         finally:

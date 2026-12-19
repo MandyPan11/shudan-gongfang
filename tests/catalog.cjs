@@ -6,8 +6,8 @@ const vm = require('node:vm');
 const folder = process.argv[2];
 const read = name => fs.readFileSync(path.join(folder,name),'utf8');
 const data = JSON.parse(read('catalog.json'));
-for (const name of ['tags','series','sources','engine','import','excel','trace']) {
-  const script = name === 'series' ? fs.readFileSync(path.join(__dirname,'../src/series.js'),'utf8') : read(name+'.js');
+for (const name of ['tags','series','recommendations','sources','engine','import','excel','trace']) {
+  const script = ['series','recommendations'].includes(name) ? fs.readFileSync(path.join(__dirname,'../src/'+name+'.js'),'utf8') : read(name+'.js');
   vm.runInThisContext(script,{filename:name+'.js'});
 }
 for(const name of ['database','app'])new vm.Script(read(name+'.js'),{filename:name+'.js'});
@@ -21,12 +21,12 @@ const keys=new Set(books.map(BookSources.recordKey));
 assert.equal(keys.size,books.length);
 assert.equal(new Set(valid.map(b=>b.isbn)).size,valid.length);
 assert(valid.every(b=>BookImport.isbn13(b.isbn)===b.isbn));
-assert.equal(stats.combined,stats.base+stats.ownNew+stats.marketNew+stats.seriesUnique);
+assert.equal(stats.combined,stats.base+stats.ownNew+stats.marketNew+stats.seriesUnique+(stats.publisherNew||0)+(stats.pictureNew||0));
 assert.equal(stats.raw,traces.length);
 assert.equal(stats.raw,Object.values(data.sourceFiles).reduce((n,x)=>n+x.details,0));
 for (const source of Object.keys(BookTrace.labels)){
   const rows=traces.filter(r=>r.kind===source);
-  assert.equal(rows.length,data.sourceFiles[source].details,source);
+  assert.equal(rows.length,data.sourceFiles[source]?.details||0,source);
   assert.equal(rows.length,new Set(rows.map(r=>r.n)).size,source);
 }
 for(const b of books) {
@@ -67,9 +67,33 @@ for(const [kind,sheet] of Object.entries(data.companySheets)){
   assert.equal(p.conflicts,0);
   assert.equal(p.duplicate,input.records.length);
 }
+if(data.recommendations){
+  const before=BookEngine.init({...data,recommendations:null},data.proofs);
+  for(const b of before.books){
+    const current=books[b.id];
+    for(const field of ['isbn','title','stock','price','lines','topicAudit'])assert.deepEqual(current[field],b[field],field);
+  }
+  assert.equal(stats.pictureGroups,books.filter(b=>b.picture).length);
+  for(const b of books){
+    const general=BookEngine.inScope(b,{scope:'reference'});
+    const picture=BookEngine.inScope(b,{scope:'reference',collection:'picture'});
+    assert(!general||!b.picture);
+    assert(!picture||(b.picture&&!b.picture.hold&&b.isbn&&b.price));
+    if(b.picture)assert(b.picture.rows.every(r=>!r.isbn||r.isbn===b.isbn));
+    if(b.id>=before.books.length)assert.equal(b.stock,null);
+  }
+  for(const scope of ['reference','stock']){
+    const f={scope,collection:'picture',minYear:null,maxYear:null,topics:[],budget:100000,cap:1};
+    const plan=BookEngine.make(ctx,f);
+    assert(plan.selected.size>0);
+    for(const [id] of plan.selected)assert(books[id].picture&&!books[id].picture.hold);
+    assert(BookEngine.totals(ctx,plan.selected).cost<=f.budget);
+  }
+}
 if(data.topicAudit) {
+  const books=BookEngine.init({...data,recommendations:null},data.proofs).books;
   // Compare against the same release with only the topic supplement disabled.
-  const prior=BookEngine.init({...data,topicAudit:null},data.proofs);
+  const prior=BookEngine.init({...data,recommendations:null,topicAudit:null},data.proofs);
   const entries=data.topicAudit.records;
   assert.equal(books.length,prior.books.length);
   assert.equal(books.filter(b=>b.topicAudit).length,Object.keys(entries).length);
