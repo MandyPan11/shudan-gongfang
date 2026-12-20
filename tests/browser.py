@@ -37,6 +37,113 @@ def download(page,selector,target):
     event.value.save_as(target)
 
 
+def check_workflow(page,out):
+    def paste(text):
+        page.click('#paste')
+        page.fill('#requestText',text)
+        page.wait_for_function("document.querySelector('#requestPreview .keepFields')!==null")
+    def numbers():
+        return [int(t.replace(',','')) for t in page.locator('#filterPath b').all_text_contents()]
+    def lines(locator):
+        return [x for x in locator.all_text_contents()]
+    title=page.inner_text('#listcaption')
+    original_budget=page.input_value('#budget')
+    assert len(numbers())==6 and numbers()==sorted(numbers(),reverse=True)
+    page.click('#logicLabel')
+    assert page.is_visible('#logicBody') and '余额' in page.inner_text('#logicBody')
+    page.locator('#resultList .booklink').first.click()
+    assert '配书说明' in page.inner_text('#dialogBody')
+    page.click('#close')
+    paste('不要教辅，预算5000，2023年以后，家庭教育，每种2本')
+    assert page.is_disabled('#applyRequest') and '排除' in page.inner_text('#requestPreview')
+    assert '5,000.00' in page.inner_text('#requestPreview') and '2024' in page.inner_text('#requestPreview')
+    page.click('#close')
+    assert page.inner_text('#listcaption')==title and not page.is_disabled('#export')
+    # Exercise the packaged classifier regardless of the browser's installed models.
+    page.evaluate("""() => Object.defineProperty(window,'LanguageModel',{value:undefined,configurable:true}) && true""")
+    page.click('#paste')
+    page.click('#useExample')
+    page.wait_for_selector('#suggestions',state='hidden')
+    page.click('#askAI')
+    page.wait_for_selector('#suggestions input')
+    for key in ('family','psych'):
+        page.check('#suggestions input[value='+key+']')
+    page.wait_for_selector('#applyRequest:enabled')
+    prediction=page.inner_text('#requestPreview')
+    page.click('#fillOnly')
+    assert page.is_disabled('#export') and page.inner_text('#listcaption')==title
+    assert page.input_value('#budget')=='800'
+    page.wait_for_selector('#logicBody')
+    assert '尚未生成' in page.inner_text('#planState')
+    page.click('#generate')
+    assert page.is_enabled('#export') and page.inner_text('#listcaption')!=title
+    assert page.locator('#logicBody .themeCounts').count()==1
+    amounts=lines(page.locator('.metricvalue'))
+    assert amounts[0].replace(' ','') in prediction
+    any_count=numbers()[3]
+    page.select_option('#planMode','all')
+    page.wait_for_selector('#filterPath')
+    page.click('#generate')
+    assert numbers()[3]<any_count
+    assert '∩' in page.inner_text('#listcaption')
+    page.select_option('#planMode','any')
+    page.fill('#budget','0.01')
+    page.wait_for_function("document.getElementById('planPreview').innerText.includes('最低单价')")
+    assert numbers()[-2:]==[0,0] and page.is_disabled('#export')
+    page.fill('#budget','800')
+    page.click('#generate')
+    assert lines(page.locator('.metricvalue'))==amounts
+    download(page,'#export',out/'from-form.xlsx')
+    paste('家庭教育与亲子和心理健康与融合教育，任一主题，2023年起，预算800元，每种1册。')
+    page.click('#applyRequest')
+    download(page,'#export',out/'from-text.xlsx')
+    def read_order(file):
+        wb=load_workbook(file,read_only=True,data_only=True)
+        data=list(wb.active.values)
+        wb.close()
+        assert data[-1][7]==round(sum(x[5]*x[6] for x in data[6:-1]),2)<=800
+        return [(x[2],x[6],x[5]) for x in data[6:-1]]
+    assert read_order(out/'from-form.xlsx')==read_order(out/'from-text.xlsx')
+    page.locator('#moreopts summary').click()
+    page.fill('#maxYear','2024')
+    page.click('[data-y=""]')
+    assert not page.input_value('#maxYear') and not page.input_value('#minYear')
+    page.set_viewport_size({'width':390,'height':844})
+    paste('预算50元，心理健康')
+    assert page.evaluate("document.querySelector('dialog').scrollWidth<=document.querySelector('dialog').clientWidth")
+    page.click('#close')
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.set_viewport_size({'width':1280,'height':850})
+    page.click('#paste')
+    page.fill('#requestText','小班科普绘本，预算500元')
+    page.wait_for_selector('#toPictures')
+    assert page.is_disabled('#applyRequest')
+    page.click('#close')
+    # Simulate an available browser API returning extra keys and an invented category.
+    page.evaluate("""() => {
+      Object.defineProperty(window,'LanguageModel',{configurable:true,value:{
+        availability:async()=> 'available',
+        create:async()=>({
+          prompt:async()=>JSON.stringify([{key:'unlisted',clue:'情绪'}, {key:'family',clue:'无此原文'},
+            {key:'psych',clue:'情绪',budget:1,cap:200}]),
+          destroy(){}
+        })
+      }});
+    }""")
+    paste('情绪，预算700元')
+    page.click('#askAI')
+    page.wait_for_selector('#suggestions input')
+    assert page.locator('#suggestions input').count()==1 and '浏览器本机' in page.inner_text('#suggestions')
+    page.check('#suggestions input[value=psych]')
+    assert '700.00' in page.inner_text('#requestPreview')
+    page.click('#close')
+    page.evaluate("delete window.LanguageModel")
+    paste(f'幼儿园教师发展，预算{original_budget}元，2023年起，每种1册')
+    page.click('#applyRequest')
+    assert page.inner_text('#listcaption')==title
+    print('Verified request review, device suggestions, draft preview, topic modes and equal spreadsheet orders')
+
+
 def check(page,secret,out,recommendations=None,pages=False):
     errors=[]
     page.on('pageerror',lambda e: errors.append(e.name))
@@ -86,6 +193,7 @@ def check(page,secret,out,recommendations=None,pages=False):
     assert len(set(row[2] for row in sheet[6:-1]))==len(sheet)-7
     assert all(row[4]>=2023 and row[6]==1 for row in sheet[6:-1])
     print('Order export',len(sheet)-7,sheet[-1][7])
+    check_workflow(page,out)
     page.click('#browseAll')
     page.wait_for_selector('#catalogList tbody')
     totals=page.locator('#catalogOverview strong').all_text_contents()

@@ -14,6 +14,7 @@ python tools/workbench.py verify
 python tools/workbench.py compare --revision efd4f37
 python tools/workbench.py unpack ../private-current
 node tests/catalog.cjs ../private-current
+node tests/planner.cjs ../private-current
 ```
 
 `compare` lists the private modules that changed without displaying the data. To review code locally, unpack a second folder with `python tools/workbench.py unpack ../private-before --revision efd4f37` and run, for example, `git diff --no-index ../private-before/app.js ../private-current/app.js`. A difference gives exit status 1. These files are confidential. The current encrypted package is sufficient for code changes.
@@ -90,6 +91,22 @@ Generate a private, filterable review workbook from the **unfiltered** export pr
 python tools/topic_report.py ../private-exports/catalog.csv ../private-topics.xlsx
 ```
 
+
+## Planner and local AI
+
+The private engine contains the book filters, the request parser and a small, pre-trained topic classifier. In the private app, `requestDialog` previews changes without mutating the active plan. `interpretRequest` checks the installed browser LanguageModel API for Chinese support, validates suggested keys and supporting phrases, and falls back to `suggestTopics`. No inference endpoint or service key is required. Suggestions are optional. Do not include customer requests in training or browser logs.
+
+Start with `conditions` and `inspect` for eligibility, overlap and individual affordability. `order` and `make` handle rank, round-robin selection and the budget. Keep `showSteps`, `whyBook` and spreadsheet totals consistent with the same engine. Run `tests/planner.cjs` against an unpack. The offline browser suite covers a real local suggestion and a simulated native API, previews, a rejected exclusion, the manual equivalent of a pasted request, exports and separate picture drafts.
+
+Ordinary updates preserve the embedded model. For an intentional refresh, use Python with NumPy and scikit-learn in a private environment. From the checkout, run the following against a trusted unpack.
+
+```sh
+node tools/training_data.cjs ../private-current
+python tools/train_topics.py ../private-current
+node tests/planner.cjs ../private-current
+```
+
+The first command writes confidential training examples to the private folder. The second fits one linear classifier per broad topic using character pairs and triples from eligible labeled titles and example requests. Only compressed term weights are embedded in the private engine. The fixture tests catch regressions. They do not measure overall accuracy. Check novel, ambiguous and multi-intent wording before rebuilding. Keep the data and the resulting module outside Git.
 
 ## Publish the GitHub Pages site
 
