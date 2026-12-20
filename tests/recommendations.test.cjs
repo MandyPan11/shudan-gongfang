@@ -53,3 +53,20 @@ test('repeated evidence alone does not block an edition, while a different volum
   assert(R.holdReason([{...r,isbn:''}],r));
   assert(R.holdReason([r],{...r,flags:1}));
 });
+
+test('picture prices require an edition, a positive price and a compatible unit',()=>{
+  const entry={site:'新华书店',ref:'123456',status:'set',isbn:'9780000000002',
+    title:'示例绘本',publisher:'示例出版社',price:6000,volumes:3};
+  global.BookImport={isbn13:i=>i===entry.isbn?i:''};
+  try {
+    assert(R.approved(entry));
+    assert(R.approved({...entry,status:'single',volumes:1}));
+    for(const change of [{status:'price'},{site:'Google 图书'},{isbn:'bad'},{ref:'5?x'},
+                         {publisher:''},{volumes:1},{price:0},{price:1.25},{status:'single'}]){
+      assert(!R.approved({...entry,...change}));
+    }
+    assert.equal(R.sourceURL({...entry,ref:'javascript:alert(1)'}),'');
+    assert.equal(R.sourceURL({...entry,site:'unknown'}),'');
+    assert.equal(R.sourceURL(entry),'https://item.xhsd.com/items/123456');
+  } finally {delete global.BookImport;}
+});

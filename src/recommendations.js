@@ -115,6 +115,95 @@ const BookRecommendations = (() => {
       }
     }
   }
+  function sourceURL(a){
+    if(!a)return '';
+    if(a.site==='新华书店'&&/^\d+$/.test(a.ref))return 'https://item.xhsd.com/items/'+a.ref;
+    if(a.site==='豆瓣读书'&&/^\d+$/.test(a.ref))return 'https://book.douban.com/subject/'+a.ref+'/';
+    if(a.site==='香港大书城'&&/^\d+$/.test(a.ref))return 'https://search.megbook.com.hk/mall/detail.jsp?proID='+a.ref;
+    if(a.site==='Google 图书'&&/^97[89]\d{10}$/.test(a.ref))return 'https://books.google.com/books?vid=ISBN'+a.ref;
+    if(a.site==='Open Library'&&/^OL\d+W$/.test(a.ref))return 'https://openlibrary.org/works/'+a.ref;
+    return '';
+  }
+  const statusLabel=a=>a?({
+    single:'已核单册',set:'已核整套',price:'价格待核',edition:'版本待核',
+    candidate:'仅有线索',missing:'缺少依据'
+  }[a.status]||'待核对'):'';
+  function approved(a){
+    return !!a&&['single','set'].includes(a.status)&&a.site==='新华书店'&&!!sourceURL(a)&&
+      !!a.isbn&&BookImport.isbn13(a.isbn)===a.isbn&&!!a.title&&!!a.publisher&&
+      Number.isSafeInteger(a.price)&&a.price>0&&Number.isSafeInteger(a.volumes)&&
+      (a.status==='set'?a.volumes>1:a.volumes===1);
+  }
+  function applyReviews(ctx,byISBN){
+    const audit=ctx.data.pictureAudit,stats=ctx.coverage;
+    if(!audit)return;
+    const reviews=[],remove=new Set();
+    for(const b of ctx.books){
+      const p=b.picture;
+      if(!p?.hold)continue;
+      const id=BookSources.recordKey(b),a=audit.records[id];
+      if(!a)continue;
+      const rows=p.rows.map(r=>r.rowNumber).sort((x,y)=>x-y).join(',');
+      if(rows!==a.rows)throw Error('绘本来源已变更，需复核版本');
+      reviews.push({b,a});
+    }
+    if(reviews.length!==Object.keys(audit.records).length)throw Error('绘本核价批次与底表不符');
+    let cleared=0;
+    // Resolve known ISBNs first so a later title-only link cannot accidentally clear another hold.
+    for(const {b,a} of reviews.sort((x,y)=>Number(!x.b.isbn)-Number(!y.b.isbn))){
+      const p=b.picture;
+      p.review=a;
+      p.originalHold=p.hold;
+      if(!['single','set'].includes(a.status)){
+        p.hold=statusLabel(a)+' · '+a.note;
+        continue;
+      }
+      if(!approved(a)||(b.isbn&&b.isbn!==a.isbn)||(b.flags&~3)||
+         (b.lines.length&&b.price!==a.price))throw Error('绘本版本、单价或库存冲突');
+      const old=byISBN.get(a.isbn);
+      if(a.merge&&(!old||old===b))throw Error('缺少绘本合并目标');
+      if(old&&old!==b){
+        if(!a.merge||old.price!==a.price||old.flags||!old.picture||old.picture.hold||old.picture.volumes>1||a.volumes>1)
+          throw Error('绘本书号重复，请人工核对');
+        const previous=old.picture;
+        setPicture(ctx,old,[...previous.rows,...p.rows]);
+        const group=old.picture;
+        group.hold='';group.review=previous.review||a;group.volumes=1;
+        if(a.binding)group.bindings=[a.binding];
+        group.merged=[...(previous.merged||[]),a];
+        remove.add(b);
+      }else{
+        b.isbn=a.isbn;b.flags&=~3;
+        byISBN.set(b.isbn,b);
+        if(!b.lines.length){
+          b.price=a.price;
+          if(a.status==='set'||a.useTitle)b.title=a.title;
+          if(!b.publisher)b.publisher=a.publisher;
+          b.priceDifference=false;
+        }
+        if(a.binding){p.bindings=[a.binding];b.meta.binding=a.binding;}
+        p.volumes=a.volumes;p.hold='';
+        if(!b.author&&a.author){
+          b.author=a.author;b.authorProof=[a.author,a.site,sourceURL(a)];
+        }
+        if(a.year){
+          b.years=unique([...(b.years||[]),a.year]);
+          if(!b.proof)b.proof=[a.year,a.site,sourceURL(a)];
+        }
+        if(ctx.manual[b.isbn])b.proof=ctx.manual[b.isbn];
+        BookEngine.searchIndex(b);
+      }
+      cleared++;
+    }
+    if(remove.size){
+      ctx.books=ctx.books.filter(b=>!remove.has(b));
+      ctx.books.forEach((b,i)=>{b.id=i;});
+      stats.pictureNew-=remove.size;
+      stats.pictureGroups-=remove.size;
+    }
+    stats.reviewedPictures=reviews.length;
+    stats.pictureCleared=cleared;stats.pictureMerged=remove.size;
+  }
   function load(ctx,byISBN,addMarket){
     const source=ctx.data.recommendations;
     if(!source)return;
@@ -171,6 +260,7 @@ const BookRecommendations = (() => {
     }
     stats.pictureNew=ctx.books.length-beforePictures;
     stats.pictureRows=pictures.length;stats.pictureGroups=groups.size;
+    applyReviews(ctx,byISBN);
     stats.pictureHeld=ctx.books.filter(b=>b.picture?.hold).length;
     stats.raw+=market.length+pictures.length;
     stats.combined=ctx.books.length;
@@ -183,6 +273,6 @@ const BookRecommendations = (() => {
     return !!p&&!p.hold&&(!f.room||(f.room==='unknown'?!p.rooms.length:p.rooms.includes(f.room)))&&
       (!f.theme||p.themes.includes(f.theme))&&(!f.binding||p.bindings.includes(f.binding));
   }
-  return {parse,identity,applyMergedCells,classes,labels,holdReason,load,fits};
+  return {sourceURL,approved,statusLabel,parse,identity,applyMergedCells,classes,labels,holdReason,load,fits};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=BookRecommendations;

@@ -110,12 +110,12 @@ def generate(folder,target):
         band(1,'01    出版社汇总对比    /    下方四种处理结果合计等于工作簿明细行数')
         item(2,'汇总去重',sum(totals.values()),'一般图书、自己出版和幼儿园绘本逐行对照。可筛选处理结果和汇总工作表。','汇总去重')
         item(3,'沿用原表',totals['沿用原表'],'先前已有的一般图书与自己出版明细。原库存保持不变，更新的简介另存。')
-        item(4,'关联已有',totals['关联已有'],'增量中首次匹配到已有书目的行。缺号时仅用唯一的书名、出版社与价格组合关联，保留待核说明。')
+        item(4,'关联已有',totals['关联已有'],'增量中首次匹配到已有书目的行。按有效书号、核价证据或唯一的题名与出版方及定价组合关联。')
         item(5,'归入同组',totals['归入同组'],'已计入同组的其他明细，含同一书号下的其他分册。所有书名和行号见原表对照。')
         item(6,'新增书目',totals['新增书目'],f'一般图书新增 {general_new:,} 条，绘本新增 {picture_new:,} 条。新增条目未提供库存。')
         band(7,'02    幼儿园绘本    /    与一般图书分别生成，以下条目已包含在全部书目中')
         item(8,'幼儿园绘本',numbers['pictures'],f"绘本原表 {sources['幼儿园绘本']:,} 行，其中有 {numbers['pictures']-picture_new:,} 组可对应原书库。可在此表按班级、主题或装帧筛选。",'幼儿园绘本')
-        item(9,'参考书单可选',numbers['pictures']-numbers['picture_hold'],f"其中 {numbers['picture_stock']:,} 种有可配库存。其余需确认供货。参考书单中每种未知或零库存绘本限 1 册。")
+        item(9,'参考书单可选',numbers['pictures']-numbers['picture_hold'],f"其中 {numbers['picture_stock']:,} 种有可配库存。其余需确认供货。未知或零库存每种限 1 册或 1 套，套装按整套计价。")
         item(10,'绘本待核对',numbers['picture_hold'],'缺失或错误的书号、不同分册共用书号、套价及价格冲突等。暂不纳入自动生成。','绘本待核对')
         offset=10
     def section(n,title):
@@ -159,7 +159,7 @@ def generate(folder,target):
             for j,col in enumerate(columns):
                 v=row.get(col,'')
                 if v in (None,''):continue
-                if col in ('原表定价','定价','候选定价'):
+                if col in ('原表定价','定价','候选定价','检索定价（元）'):
                     v,kind=float(v),'price'
                 elif col in ('总库存','原表行号','原表库存','原库存行数'):
                     v,kind=int(v),'stock'
@@ -177,9 +177,11 @@ def generate(folder,target):
                '原表出版社','原表定价','汇总校正说明','需核对事项','汇总更新简介','来源'],2,teal)
         picture_columns=['书名','书号','绘本班级','绘本主题','绘本装帧','参考书单可选','绘本核对','库存状态','总库存',
                          '定价','作者','出版社','出版年','绘本行号','绘本原书名','绘本目录定价','需核对事项','书目编号']
+        evidence=[k for k in next(records(catalog)) if k in ('版本核对状态','检索书号','核价来源','核价链接','检索定价（元）','计价单位','每套册数','版本说明','查得版次','查得印次','查得装帧')]
+        picture_columns[10:10]=evidence
         table('幼儿园绘本',(r for r in records(catalog) if r['绘本行号']),picture_columns,2,teal)
         table('绘本待核对',(r for r in records(catalog) if r['绘本核对']),
-              ['书名','书号','绘本核对','绘本行号','绘本原书名','绘本目录定价','出版社','书目编号'],2,amber)
+              ['书名','书号','绘本核对','绘本行号','绘本原书名','绘本目录定价','出版社','书目编号']+evidence,2,amber)
     table('全部书目',records(catalog),columns)
     table('原表对照',records(trace),list(next(records(trace))),3)
     table('有库存待核验',(r for r in records(catalog) if r['库存状态']=='有库存待核验'),

@@ -2,7 +2,7 @@
 
 ## Resume from a release
 
-GitHub Pages serves the root of `main`. The public shell in `index.html` decrypts the AES-GCM package and inflates its gzip payload in the browser. The package holds the application modules, catalog, provenance, lookup evidence, title rules and CSV source fingerprints. No separate running database is needed. IndexedDB holds local batches. Jekyll builds `shared-index.json` from encrypted `imports/*.sdb`. A static HTTP file server alone will not render the Jekyll index.
+The encrypted maintenance release lives in `index.html` on `main`. Keep its long maintenance code separate from the family PIN. The GitHub checkout is public. No family secret, user export or unlocked workbook belongs in this checkout. The maintained application, catalog, provenance, lookup evidence, title rules and CSV source fingerprints are inside the AES-GCM package. The independent family build includes the authenticated shared batches at build time. It does not fetch the GitHub Pages index. IndexedDB holds subsequent edits on the device.
 
 1. Read [the latest checkpoint](CHANGELOG.md) and inspect `git status -sb`, `git log -5 --oneline` and the remote revision. Keep other contributors' changes.
 2. Use Node.js 20+ for tests, Python 3.10+ with `cryptography` for packaging, and a private directory outside the checkout. Workbench prompts for the existing access code and accepts a single line on protected stdin. Keep the code out of command arguments, logs, Git, and the public page.
@@ -22,7 +22,7 @@ node tests/catalog.cjs ../private-current
 
 | Component | Where to work |
 | --- | --- |
-| Public unlock screen, gzip fallback and routes | Outer HTML in `index.html` |
+| Maintenance unlock screen, gzip fallback and routes | Outer HTML in `index.html` |
 | Private page, UI and stored preferences | Unpacked `template.html`, `app.js` |
 | Sources, provenance and local classification | Unpacked `sources.js`, `tags.js`, `trace.js` and rules in `catalog.json` |
 | Filtering, ranking, budget and copy limits | Unpacked `engine.js` |
@@ -42,9 +42,18 @@ The current release includes a private `catalog.json` → `recommendations` sect
 The workbook is unnecessary for normal maintenance. To reproduce the comparison on the previous data, use `python tools/recommendations.py ../private-current /private/input/workbook.xlsx` with openpyxl. The same input is a no-op on this release. For a changed layout or a replacement file, compare it to both the original sources and the current supplement before replacing anything. The tool stops on a changed workbook to prevent silently dropping old additions. Keep the encrypted input, shared batches and local review keys intact.
 
 - Use normalized, checksum-valid ISBNs as edition keys. Multiple volumes may share one code. Preserve individual rows, original codes and set-price ranges even when there is a single catalog entry. A blank code in a merged cell belongs to its header. Never copy the total price to individual volumes.
-- A missing or invalid picture code can link by a unique title, publisher and price. Keep that inference visible. Only a confirmed code from the picture sheet qualifies a record for picture generation. Review questionable groups via 「幼儿园绘本 → 待核对」. The older no-code series sheet stays reference-only.
+- A missing or invalid picture code can link by a unique title, publisher and price. Keep that inference visible. A held entry needs edition and price evidence before it can participate in picture generation. Review questionable groups via 「幼儿园绘本 → 待核对」. The older no-code series sheet stays reference-only.
 - The two routes use independent saved plans. All candidate selection, manual additions and restoration share the same collection filter. A matched inventory record belongs only to the picture generator when the picture sheet includes it. This does not change its inventory quantity or price.
 - To test a repeated upload, pass `--recommendations /private/input/workbook.xlsx` to the browser test. The private report includes a row-by-row comparison for the publisher workbook, a picture catalog and a review queue. Check the entire unfiltered export, including every original row number.
+
+## Continue a picture book review
+
+In the private unpack, use `catalog.json` → `pictureAudit.records`. The keys identify the held groups before applying this review. Each record contains the original title, price, imprint, binding, code, hold reason and exact source row numbers, alongside the chosen evidence. Keep the full review history on the next update. Only the remaining `price`, `edition`, `candidate` and `missing` records need more work. The application checks group membership and refuses a release with stale links. If a different workbook supersedes the original, reconcile by source and ISBN before transferring evidence.
+
+1. Search the public ISBN or book title. The initial review used 新华书店, Google Books, Open Library, 香港大书城 and a limited Douban comparison. Respect rate limits. Send no inventory, supplier prices, private sources or workbook files. Use the recorded BGE Chinese model to shortlist spelling and series variants. A semantic match cannot verify an edition or establish its price.
+2. For 新华书店, compare the product code and ISBN detail with the title, publisher and available binding, volume, author, printing or publication information. Use the SKU's original price in integer fen. Exclude sale prices, foreign currency and records with unresolved edition or price differences. Retain alternative references. Verify that a full set matches the number of volumes and the listed set price or the exact volume price total. Never convert one set to multiple billable copies.
+3. An accepted record needs status `single` or `set`, valid `isbn`, numeric product ID in `ref`, `site`, `title`, `publisher`, `price`, `volumes`, and `note`. Use `merge` only for a verified identical edition already in the picture collection. Original rows, stock and inventory prices remain immutable. Run catalog and browser checks after changing decisions.
+4. Export the confidential review using `python tools/picture_report.py ../private-current ../picture-review.xlsx`. This is reproducible without network access. Edition and printing fields describe the linked listing. A particular physical printing requires the copyright or price page.
 
 ## Build and verify
 
@@ -59,7 +68,7 @@ python tools/report.py ../private-exports ../private-review.xlsx
 
 The browser test needs Python Playwright, Chromium and openpyxl. It intercepts requests locally, simulates the Jekyll listing from the real encrypted batches, and exercises unlock, filters, source tracing, exports, local import and persistence. It never publishes a batch. Omit `--exports` for an ephemeral test. The optional report uses XlsxWriter. Treat exports as confidential.
 
-The builder checks the starting page hash, round-trips the encrypted result and avoids re-encrypting an unchanged release. Edit the public shell before unpacking if both layers need changes. A changed package uses a fresh random IV and the same access code. Review the manifest and staged files, update the checkpoint, and check the remote for concurrent edits. After an authorized release, compare the served HTML hash with `release.json` and check that the shared index returns JSON. Keep the existing batches when rolling back an application change.
+The builder checks the starting page hash, round-trips the encrypted result and avoids re-encrypting an unchanged release. Edit the public shell before unpacking if both layers need changes. A changed package uses a fresh random IV and the same access code. Review the manifest and staged files, update the checkpoint, and check the remote for concurrent edits. After an authorized release, verify the Git copy against `release.json`, rebuild the family bundle, verify deployment and test that incorrect access cannot download the catalog. Keep the existing batches when rolling back an application change.
 
 ## Resume an ISBN topic review
 
@@ -80,3 +89,12 @@ Generate a private, filterable review workbook from the **unfiltered** export pr
 ```sh
 python tools/topic_report.py ../private-exports/catalog.csv ../private-topics.xlsx
 ```
+
+
+## Family distribution
+
+Use a separate managed Site checkout and a separate private output directory. The Worker and PIN screen templates are in `src/family-worker.js` and `src/family.html`. The independent site serves the gate and releases encrypted bytes only to a valid request. The family fragment is random and remains in the browser. The offline file is protected only by the PIN and must be treated as confidential. Neither family build receives the maintenance key. Local imports and corrections are browser-specific. Use the in-app backup for continuity.
+
+Run `tools/family.py` after verifying the release. The positional arguments are the Site checkout, private delivery directory, and HTTPS origin. It reads the maintenance key, family PIN and existing family fragment token through protected stdin. Reuse the token for existing bookmarks. Leaving it blank creates a new one. Route the single stdout verifier directly to the host's secret manager as `FAMILY_PROOF`. Never display or log it. Each new bundle uses fresh encryption randomness and requires its own verifier.
+
+In the Site checkout run `bash scripts/build.sh` and `node scripts/validate-artifact.mjs`. Publish the matching commit and archive with the managed Sites workflow. Archive paths are relative to the checkout and include `.openai/hosting.json` and `dist/server/index.js`. Run `python tests/family.py SITE_CHECKOUT PRIVATE_OUTPUT` with the PIN, family fragment token and verifier supplied in that order on protected stdin. The test uses local routes, exercises the packaging and does not contact the live host. Keep the configured audience unless the owner authorizes a change. Verify the PIN gate, denied requests, authenticated retrieval, saved-link routes and encrypted offline backups. Preserve the previous version together with its matching secret for rollback. Do not redirect old fragments or send them to a host.

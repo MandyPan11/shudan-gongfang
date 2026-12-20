@@ -139,3 +139,47 @@ for(const [id,qty] of plan.selected) {
   assert(BookEngine.eligible(b)&&b.proof[0]>=form.minYear&&qty<=b.stock&&qty<=form.cap);
 }
 console.log('Example plan',BookEngine.totals(ctx,plan.selected));
+
+if(data.pictureAudit){
+  const prior=BookEngine.init({...data,pictureAudit:null},data.proofs);
+  const entries=Object.values(data.pictureAudit.records);
+  const approved=entries.filter(a=>['set','single'].includes(a.status));
+  assert.equal(stats.reviewedPictures,prior.coverage.pictureHeld);
+  assert.equal(stats.reviewedPictures,entries.length);
+  assert.equal(stats.pictureCleared,approved.length);
+  assert.equal(stats.pictureHeld,stats.reviewedPictures-approved.length);
+  assert.equal(stats.pictureMerged,approved.filter(a=>a.merge).length);
+  assert.equal(stats.pictureGroups+stats.pictureMerged,prior.coverage.pictureGroups);
+  const byISBN=new Map(valid.map(b=>[b.isbn,b]));
+  const byRow=new Map();
+  for(const b of books)for(const r of b.picture?.rows||[])byRow.set(r.rowNumber,b);
+  assert.equal(byRow.size,stats.pictureRows);
+  for(const before of prior.books){
+    if(before.lines.length){
+      for(const f of ['stock','price','isbn','lines','title'])assert.deepEqual(books[before.id][f],before[f]);
+    }
+    if(!before.picture?.hold)continue;
+    const a=data.pictureAudit.records[BookSources.recordKey(before)];
+    assert(a.note && a.status);
+    if(a.site)assert(BookRecommendations.sourceURL(a));
+    const b=byRow.get(before.picture.rows[0].rowNumber);
+    assert(before.picture.rows.every(r=>byRow.get(r.rowNumber)===b));
+    const ref={scope:'reference',collection:'picture',cap:1};
+    if(!['set','single'].includes(a.status)){
+      assert(b.picture.hold && !BookEngine.inScope(b,ref));
+      assert.equal(b.price,before.price);
+      assert.equal(b.isbn,before.isbn);
+      continue;
+    }
+    assert(BookRecommendations.approved(a));
+    assert.equal(byISBN.get(a.isbn),b);
+    assert(!b.picture.hold && BookEngine.inScope(b,ref));
+    assert(BookSources.issue(b,'pictureVerified'));
+    assert.equal(b.price,a.price);
+    assert.equal(b.picture.volumes,a.volumes);
+    assert.equal(BookEngine.quantityLimit(b,ref),1);
+    assert.equal(BookEngine.totals(ctx,new Map([[b.id,1]])).cost,a.price);
+    assert.equal(!!BookSources.issue(b,'pictureSet'),a.status==='set');
+  }
+  console.log('Verified picture editions, amounts, hold decisions and source links');
+}

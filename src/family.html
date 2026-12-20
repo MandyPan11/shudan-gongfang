@@ -1,0 +1,114 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#143357"><title>书单工坊 · 家庭入口</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f4f8;color:#162f50;font:1rem/1.65 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+main{min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:1.25rem}
+section{width:min(100%,28rem);min-width:0;background:white;box-shadow:0 14px 48px #1b365816;border-radius:1.4rem;overflow:hidden}
+header{padding:2.25rem clamp(1.3rem,6vw,2.35rem) 1.7rem;background:#143357;color:white}
+h1{display:flex;align-items:center;gap:.8rem;margin:0 0 .65rem;font-size:1.85rem;line-height:1.3}
+h1 svg{width:2.1rem;height:2.1rem;color:#95e0ca}header p{margin:0;color:#d9e7f7;font-size:1rem}
+article{padding:1.8rem clamp(1.3rem,6vw,2.35rem) 1.5rem}
+label{display:block;font-size:1.05rem;font-weight:650;margin-bottom:.6rem}
+input,button{font:inherit;accent-color:#176650;width:100%;border-radius:.7rem;height:3.55rem}
+input{padding:.65rem .9rem;border:1.5px solid #a9bad0;color:inherit}
+input:focus-visible,button:focus-visible{outline:3px solid #6cb7df;outline-offset:3px}
+input#pin{font-size:1.6rem;letter-spacing:.55em;text-align:center}
+input#link{margin:0 0 1.25rem}button{display:block;cursor:pointer;color:white;background:#146952;border:0;font-weight:700;font-size:1.12rem;margin:1.3rem 0 .4rem}
+button:disabled{opacity:.7;cursor:wait}small{display:block;padding-top:.9rem;border-top:1px solid #e0e8ee;color:#53657b;font-size:.92rem}
+#feedback{min-height:1.6rem;margin:0 0 .5rem;color:#8a3511;font-size:.95rem}#feedback.busy{color:#246457}
+</style></head><body>
+<main><section><header><h1><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 8Q9 4 3 6v19q6-2 13 2 7-4 13-2V6q-6-2-13 2v19"/></svg>书单工坊</h1><p>一般图书 · 幼儿园绘本</p></header>
+<article><form id="unlock">
+<div id="needlink" hidden><label for="link">家庭专用链接</label><input type="password" id="link" autocomplete="off" placeholder="粘贴收到的完整网址"></div>
+<label for="pin">请输入四位邀请码</label>
+<input id="pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required autocomplete="off" aria-describedby="feedback">
+<button id="enter" type="submit">打开书单</button>
+<p id="feedback" role="status" aria-live="polite"></p></form>
+<small id="help">请收藏家庭专用链接，方便下次打开。请勿公开转发链接或邀请码。</small>
+<noscript>请使用系统浏览器并启用 JavaScript。</noscript>
+</article></section></main>
+<script id="catalogBytes" type="application/octet-stream">__OFFLINE__</script>
+<script>
+__INFLATER__
+(() => {
+ 'use strict';
+ const byId=id=>document.getElementById(id),bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+ const local=byId('catalogBytes').textContent.length>0,match=s=>(s.match(/(?:#|&)family=([A-Za-z0-9_-]{43})(?:&|$)/)||[])[1]||'';
+ const input=byId('pin'),button=byId('enter'),status=byId('feedback'),link=byId('link');
+ const salt=bytes('__SALT__');
+ const saveLink=secret=>{
+   const route=location.hash.slice(1).split('&')[0],page=['planner','pictures','catalog','audit'].includes(route)?route:'planner';
+   const hash='#'+page+(local?'':'&family='+secret);
+   if(hash!==location.hash)history.replaceState(null,'',hash);
+ };
+ byId('needlink').hidden=local||!!match(location.hash);
+ if(local)byId('help').textContent='离线版 · 无需联网。请保管好这份文件，只在家庭设备上打开。';
+ const report=(text,busy=false)=>{status.textContent=text;status.className=busy?'busy':'';button.disabled=busy;};
+ async function derive(secret,pin,salt){
+   const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret+':'+pin),'PBKDF2',false,['deriveBits']);
+   const raw=await crypto.subtle.deriveBits({name:'PBKDF2',salt,hash:'SHA-256',iterations:600000},material,256);
+   const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+   const digest=await crypto.subtle.digest('SHA-256',raw);
+   return {key,proof:[...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('')};
+ }
+ function encode(data){
+   let s='';for(let i=0;i<data.length;i+=16384)s+=String.fromCharCode(...data.subarray(i,i+16384));
+   return btoa(s);
+ }
+ byId('unlock').onsubmit=async e=>{
+   e.preventDefault();if(button.disabled)return;
+   const secret=local?'offline':match(location.hash)||match(link.value.trim());
+   if(!secret){report('请粘贴完整的家庭专用链接。');return;}
+   if(!crypto?.subtle){report('请用新版 Edge、Chrome 或 Safari 打开。');return;}
+   let step='key';
+   report('正在打开书单，请稍候…',true);
+   try{
+     const pin=input.value;
+     const {key,proof}=await derive(secret,pin,salt);
+     let packed;
+     if(local)packed=bytes(byId('catalogBytes').textContent);
+     else{
+       step='network';
+       const r=await fetch('/catalog',{method:'POST',body:proof,headers:{'Content-Type':'text/plain'},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+       if(r.status===429){report('尝试次数较多，请一分钟后再试。');return;}
+       if(r.status===403){report('链接或邀请码不匹配，请重新输入。');input.select();return;}
+       if(!r.ok)throw Error('network');
+       packed=new Uint8Array(await r.arrayBuffer());
+     }
+     step='decrypt';
+     const zip=await crypto.subtle.decrypt({name:'AES-GCM',iv:packed.subarray(0,12)},key,packed.subarray(12));
+     step='open';
+     const data=typeof DecompressionStream==='function'?await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():inflateGzip(new Uint8Array(zip));
+     const app=new TextDecoder('utf-8',{fatal:true}).decode(data);
+     if(!app.startsWith('<!doctype html>')||!app.includes('id="catalogData"'))throw Error('format');
+     input.value='';link.value='';
+     saveLink(secret);
+     const gate='<!doctype html>'+document.documentElement.outerHTML;
+     const oldSalt=encode(salt);
+     const downloadBackup=async state=>{
+       const s=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+       const dest=await derive('offline',pin,s);
+       const json=JSON.stringify(state).replace(/</g,'\\u003c');
+       const html=app.replace(/<script id="embeddedBatches" type="application\/json">[\s\S]*?<\/script>/,()=>'<script id="embeddedBatches" type="application/json">'+json+'<\/script>');
+       if(typeof CompressionStream!=='function')throw Error('upgrade');
+       const binary=await new Response(new Blob([html]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+       const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},dest.key,binary),body=new Uint8Array(12+encrypted.byteLength);
+       body.set(iv);body.set(new Uint8Array(encrypted),12);
+       const copy=new DOMParser().parseFromString(gate.replace(oldSalt,encode(s)),'text/html');
+       copy.getElementById('catalogBytes').textContent=encode(body);
+       copy.getElementById('enter').disabled=false;copy.getElementById('feedback').textContent='';
+       const a=document.createElement('a');
+       a.download='书单工坊-家庭离线版.html';
+       a.href=URL.createObjectURL(new Blob(['<!doctype html>',copy.documentElement.outerHTML],{type:'text/html;charset=utf-8'}));a.click();
+       setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+     };
+     document.open();window.saveFamilyCopy=downloadBackup;document.write(app);document.close();
+     window.addEventListener('hashchange',()=>saveLink(secret));
+   }catch{
+     report(step==='network'?'暂时无法连接，请重试或打开离线文件。':step==='decrypt'&&local?'邀请码不匹配或文件不完整。':'书目无法打开，请刷新页面后重试。');input.select();
+   }
+ };
+})();
+</script></body></html>

@@ -133,6 +133,9 @@ def check(page,secret,out,recommendations=None):
         for r in chosen:
             b=selectable[r[2]]
             assert r[0] and '小班' in b['绘本班级'] and '科普' in b['绘本主题'].split('、')
+            if '计价单位' in b:
+                assert r[23]==b['计价单位']
+                if r[23]=='套':assert r[24]==int(b['每套册数']) and r[25]==b['核价链接']
             assert r[6]==1 and r[5]==float(b['定价']) and '精装' in r[21] and r[22]==b['绘本行号']
         page.click('[data-page=planner]')
         page.wait_for_selector('#planPicker')
@@ -152,6 +155,17 @@ def check(page,secret,out,recommendations=None):
         page.set_viewport_size({'width':390,'height':844})
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         page.set_viewport_size({'width':1280,'height':850})
+        if page.locator('#verifiedSets').count():
+            page.click('#verifiedSets')
+            page.wait_for_selector('#catalogList tbody')
+            set_entries=[b for b in selectable.values() if b.get('计价单位')=='套']
+            assert set_entries and f'找到 {len(set_entries):,} 条'==page.inner_text('#catCount')
+            page.locator('#catalogList [data-book]').first.click()
+            assert '已核整套' in page.inner_text('#dialogBody')
+            assert page.locator('#dialogBody a[href^="https://item.xhsd.com/items/"]').count()
+            page.click('#close')
+            page.click('[data-page=pictures]')
+            page.wait_for_selector('#pictureRoom')
         page.click('#whyCount')
         page.wait_for_selector('#catalogList tbody')
         assert f'找到 {held:,} 条'==page.inner_text('#catCount')
