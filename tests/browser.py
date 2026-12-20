@@ -37,18 +37,45 @@ def download(page,selector,target):
     event.value.save_as(target)
 
 
-def check(page,secret,out,recommendations=None):
+def check(page,secret,out,recommendations=None,pages=False):
     errors=[]
     page.on('pageerror',lambda e: errors.append(e.name))
-    page.route('**/*',serve)
-    page.goto(ORIGIN)
-    page.fill('#access','A'*22)
+    if pages:
+        source=(ROOT/'docs/workshop.html').read_text()
+        html=source.split('{% raw %}',1)[1].rsplit('{% endraw %}',1)[0]
+        def serve_pages(route):
+            if route.request.url!=ORIGIN or route.request.method!='GET':
+                errors.append('Unexpected network request')
+                return route.abort()
+            route.fulfill(body=html,content_type='text/html;charset=utf-8')
+        page.route('**/*',serve_pages)
+        page.goto(ORIGIN+'#planner&k=retired')
+        page.wait_for_selector('#pin')
+        assert page.url==ORIGIN+'#planner'
+        assert page.locator('input').count()==1
+        assert page.get_attribute('#pin','inputmode')=='numeric'
+        page.fill('#pin',('0' if secret[0]!='0' else '1')+secret[1:])
+    else:
+        page.route('**/*',serve)
+        page.goto(ORIGIN)
+        page.fill('#access','A'*22)
     page.click('#enter')
     page.wait_for_function("document.querySelector('#feedback').textContent.includes('不匹配')")
-    page.fill('#access',secret)
-    page.click('#enter')
-    page.wait_for_selector('#plannerOverview strong',timeout=30000)
-    page.wait_for_function("document.getElementById('dbState').textContent.includes('已读取共享书库')")
+    assert not page.locator('#catalogData').count()
+    def unlock():
+        page.fill('#pin' if pages else '#access',secret)
+        page.click('#enter')
+        page.wait_for_selector('#plannerOverview strong',state='attached',timeout=45000)
+        if pages:assert '&' not in page.url and secret not in page.url
+    def reload():
+        page.reload()
+        if pages:unlock()
+    unlock()
+    if pages:
+        page.wait_for_function("document.getElementById('dbState').textContent.includes('家庭书库已就绪')")
+        assert page.locator('#importHistory li').count()==len(BATCHES)
+    else:
+        page.wait_for_function("document.getElementById('dbState').textContent.includes('已读取共享书库')")
     print('Planner',page.inner_text('#plannerOverview'))
     download(page,'#export',out/'plan.xlsx')
     workbook=load_workbook(out/'plan.xlsx',read_only=True,data_only=True)
@@ -149,7 +176,7 @@ def check(page,secret,out,recommendations=None):
         assert page.input_value('#budget')=='1200' and page.is_disabled('#export')
         page.click('[data-page=pictures]')
         page.wait_for_selector('#pictureRoom')
-        page.reload()
+        reload()
         page.wait_for_selector('#pictureRoom')
         assert page.inner_text('#listcaption')==label
         page.set_viewport_size({'width':390,'height':844})
@@ -253,7 +280,7 @@ def check(page,secret,out,recommendations=None):
     page.wait_for_selector('#importApply:enabled')
     page.click('#importApply')
     page.wait_for_function("document.getElementById('dialogTitle').textContent==='已追加到本机书库'")
-    page.reload()
+    reload()
     page.wait_for_selector('#catalogList tbody')
     page.fill('#catalogSearch','测试用例')
     page.wait_for_function("document.querySelector('#catCount').textContent==='找到 1 条'")
@@ -266,16 +293,17 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--recommendations',type=Path)
     parser.add_argument('--exports',type=Path)
+    parser.add_argument('--pages',action='store_true',help='Use the static GitHub Pages build and a PIN on stdin')
     args=parser.parse_args()
     if args.exports and args.exports.resolve().is_relative_to(ROOT):
         parser.error('Choose a directory outside the repo for private exports')
-    code=getpass.getpass('访问码 ') if sys.stdin.isatty() else sys.stdin.readline().strip()
+    code=getpass.getpass('邀请码 ' if args.pages else '访问码 ') if sys.stdin.isatty() else sys.stdin.readline().strip()
     with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         destination=args.exports or Path(tmp)
         destination.mkdir(exist_ok=True,parents=True)
         browser=pw.chromium.launch(executable_path=shutil.which('chromium'),headless=True)
         try:
-            check(browser.new_page(),code,destination,args.recommendations)
+            check(browser.new_page(),code,destination,args.recommendations,args.pages)
         except Exception as exc:
             raise SystemExit(f'{type(exc).__name__} at line {exc.__traceback__.tb_next.tb_lineno} '+str(exc).replace(code,'[hidden]')) from None
         finally:

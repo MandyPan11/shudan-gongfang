@@ -2,7 +2,7 @@
 
 ## Resume from a release
 
-The encrypted maintenance release lives in `index.html` on `main`. Keep its long maintenance code separate from the family PIN. The GitHub checkout is public. No family secret, user export or unlocked workbook belongs in this checkout. The maintained application, catalog, provenance, lookup evidence, title rules and CSV source fingerprints are inside the AES-GCM package. The independent family build includes the authenticated shared batches at build time. It does not fetch the GitHub Pages index. IndexedDB holds subsequent edits on the device.
+The encrypted maintenance release lives in `index.html` on `main`. Keep its long maintenance code separate from the family PIN. The GitHub checkout is public. No family secret, user export or unlocked workbook belongs in this checkout. The maintained application, catalog, provenance, lookup evidence, title rules and CSV source fingerprints are inside the AES-GCM package. The GitHub Pages build includes the authenticated shared batches at build time. IndexedDB holds subsequent edits on the device.
 
 1. Read [the latest checkpoint](CHANGELOG.md) and inspect `git status -sb`, `git log -5 --oneline` and the remote revision. Keep other contributors' changes.
 2. Use Node.js 20+ for tests, Python 3.10+ with `cryptography` for packaging, and a private directory outside the checkout. Workbench prompts for the existing access code and accepts a single line on protected stdin. Keep the code out of command arguments, logs, Git, and the public page.
@@ -91,9 +91,25 @@ python tools/topic_report.py ../private-exports/catalog.csv ../private-topics.xl
 ```
 
 
-## Family distribution
+## Publish the GitHub Pages site
 
-The owner authorized a public sign-in page on the independent host. Keep the encrypted catalog behind the Worker check. No ChatGPT login is required. GitHub Pages builds from the root of `main`. The exclusions in `_config.yml` keep the maintenance release and shared data out of the generated Pages site. The permalink in `docs/moved.html` serves the notice at the old address. Avoid redirects that could forward a URL fragment. Verify an anonymous GET of the gate, refusal of incomplete credentials, and authenticated retrieval of the exact packaged bytes after access changes.
+GitHub Pages builds from the root of `main`. The permalink in `docs/workshop.html` serves the standalone app at the original address. The exclusions in `_config.yml` keep the maintenance shell, raw import paths and tools out of the Pages build. The public release uses a separate salt and key, with the same encrypted backup format as the offline edition. A four-digit PIN offers limited privacy because visitors can download the encrypted bundle. Keep the maintenance key separate.
+
+After every catalog, import or interface change, run the following from the checkout. Supply the maintenance code on the first line and the current four-digit PIN on the second to each Pages command through protected stdin. The browser test takes only the PIN. Avoid putting either value in shell arguments, URLs, logs or Git.
+
+```sh
+python tools/workbench.py verify
+python tools/pages.py build
+python tools/pages.py verify
+node --test tests/*.test.cjs
+python tests/browser.py --pages
+```
+
+Commit the generated `docs/workshop.html` with the relevant source changes. After publishing, compare the served HTML with the contents of the Liquid raw block. Verify the plain URL, rejection of wrong codes, planner routes and exports. The online snapshot includes the shared batches at the time it was built. New browser imports are local until the next release. Changes saved on another domain stay in that browser's storage.
+
+## Previous independent host
+
+The previous host is separate from the active GitHub Pages release. The following steps are only for maintaining that earlier distribution.
 
 Use a separate managed Site checkout and a separate private output directory. The Worker and PIN screen templates are in `src/family-worker.js` and `src/family.html`. The independent site serves the gate and releases encrypted bytes only to a valid request. The family fragment is random and remains in the browser. The offline file is protected only by the PIN and must be treated as confidential. Neither family build receives the maintenance key. Local imports and corrections are browser-specific. Use the in-app backup for continuity.
 

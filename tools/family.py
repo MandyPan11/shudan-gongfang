@@ -77,6 +77,12 @@ def family_app(master,shell):
     return gzip.compress(app.encode(),mtime=0)
 
 
+def gate_template(shell):
+    head=shell.index('/*! Pako')
+    end=shell.index('\n\n(() => {',head)
+    return (wb.ROOT/'src/family.html').read_text().replace('__INFLATER__',shell[head:end])
+
+
 def encrypted(payload,secret,pin,gate,offline):
     salt,iv=os.urandom(16),os.urandom(12)
     key=hashlib.pbkdf2_hmac('sha256',(secret+':'+pin).encode(),salt,600000,32)
@@ -107,9 +113,7 @@ def main():
         raise ValueError('Invalid family settings')
     shell=wb.PAGE.read_text()
     payload=family_app(master,shell)
-    head=shell.index('/*! Pako')
-    end=shell.index('\n\n(() => {',head)
-    gate=(wb.ROOT/'src/family.html').read_text().replace('__INFLATER__',shell[head:end])
+    gate=gate_template(shell)
     page,packed,proof=encrypted(payload,family,pin,gate,False)
     worker=(wb.ROOT/'src/family-worker.js').read_text().replace('__WEB_GATE__',json.dumps(page,ensure_ascii=False)).replace('__CIPHERTEXT__',json.dumps(packed))
     if family in worker or proof in worker or wb.PACKAGE.search(shell)[1] in worker:

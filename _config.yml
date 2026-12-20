@@ -1,4 +1,4 @@
-# GitHub Pages only publishes the notice. Keep the maintenance package in Git.
+# Serve the PIN-only workshop at the root. Exclude the separate maintenance release.
 exclude:
   - index.html
   - imports
