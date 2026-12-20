@@ -93,7 +93,7 @@ python tools/topic_report.py ../private-exports/catalog.csv ../private-topics.xl
 
 ## Family distribution
 
-The owner authorized a public sign-in page on the independent host. Keep the encrypted catalog behind the Worker check. No ChatGPT login is required. GitHub Pages serves only the migration notice in `docs/`. Keep the maintenance release and shared data outside the Pages source directory. Avoid redirects that could forward a URL fragment. Verify an anonymous GET of the gate, refusal of incomplete credentials, and authenticated retrieval of the exact packaged bytes after access changes.
+The owner authorized a public sign-in page on the independent host. Keep the encrypted catalog behind the Worker check. No ChatGPT login is required. GitHub Pages builds from the root of `main`. The exclusions in `_config.yml` keep the maintenance release and shared data out of the generated Pages site. The permalink in `docs/moved.html` serves the notice at the old address. Avoid redirects that could forward a URL fragment. Verify an anonymous GET of the gate, refusal of incomplete credentials, and authenticated retrieval of the exact packaged bytes after access changes.
 
 Use a separate managed Site checkout and a separate private output directory. The Worker and PIN screen templates are in `src/family-worker.js` and `src/family.html`. The independent site serves the gate and releases encrypted bytes only to a valid request. The family fragment is random and remains in the browser. The offline file is protected only by the PIN and must be treated as confidential. Neither family build receives the maintenance key. Local imports and corrections are browser-specific. Use the in-app backup for continuity.
 

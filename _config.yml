@@ -1,0 +1,13 @@
+# GitHub Pages only publishes the notice. Keep the maintenance package in Git.
+exclude:
+  - index.html
+  - imports
+  - shared-index.json
+  - release.json
+  - src
+  - tools
+  - tests
+  - AGENTS.md
+  - README.md
+  - CHANGELOG.md
+  - MAINTENANCE.md
